@@ -6,7 +6,7 @@ import geni.rspec.igext as IG
 # Emulab specific extensions.
 import geni.rspec.emulab as emulab
 from lxml import etree as ET
-import crypt
+#import crypt
 import random
 import os.path
 import sys
@@ -429,6 +429,9 @@ if params.vxlanDataLanCount > 0 and params.flatDataLanCount < 1:
     pc.reportError(perr)
     pass
 
+doMultiSite = False
+if params.computeNodeCountSite2 > 0:
+    doMultiSite = True
 if params.computeNodeCountSite2 > 0 and params.ipAllocationStrategy != "script":
     # or params.computeNodeCountSite3 > 0)
     badpl = ['ipAllocationStrategy']
@@ -761,12 +764,13 @@ if params.firewallStyle in ('open','closed','basic'):
     firewalling = True
     fw = rspec.ExperimentFirewall('fw',params.firewallStyle)
     fw.disk_image = 'urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU16-64-STD'
-    fw.Site("1")
+    if doMultiSite:
+        fw.Site("1")
     if params.osNodeType:
         fw.hardware_type = params.osNodeType
     for rule in fwrules:
         fw.addRule(rule)
-if params.computeNodeCountSite2 > 0:
+if doMultiSite:
     # Firewall node, Site 2.
     if params.firewallStyle in ('open','closed','basic'):
         fw2 = rspec.ExperimentFirewall('fw-s2',params.firewallStyle)
@@ -821,7 +825,8 @@ if params.osFixedNodeController:
 elif params.osNodeType:
     controller.hardware_type = params.osNodeType
     pass
-controller.Site("1")
+if doMultiSite:
+    controller.Site("1")
 if params.controllerDiskImage:
     controller.disk_image = params.controllerDiskImage
 else:
@@ -877,7 +882,8 @@ if params.controllerHost != params.networkManagerHost:
     if params.osNodeType:
         networkManager.hardware_type = params.osNodeType
         pass
-    networkManager.Site("1")
+    if doMultiSite:
+        networkManager.Site("1")
     if params.networkManagerDiskImage:
         networkManager.disk_image = params.networkManagerDiskImage
     else:
@@ -955,7 +961,8 @@ for (siteNumber,cpnameList) in computeNodeNamesBySite.items():
             cpnode.hardware_type = params.osNodeType
         elif params.osNodeTypeSite2 and siteNumber == 2:
             cpnode.hardware_type = params.osNodeTypeSite2
-        cpnode.Site(str(siteNumber))
+        if doMultiSite:
+            cpnode.Site(str(siteNumber))
         if params.computeDiskImage:
             cpnode.disk_image = params.computeDiskImage
         else:
@@ -1016,7 +1023,8 @@ if params.blockstoreURN != "":
     myintf = rbsn.addInterface("ifbs0")
     
     bsnode = IG.RemoteBlockstore("bsnode",params.blockstoreMountPoint)
-    bsnode.Site("1")
+    if doMultiSite:
+        bsnode.Site("1")
     if firewalling and setfwdesire:
         bsnode.Desire('firewallable','1.0')
     bsintf = bsnode.interface
@@ -1082,10 +1090,11 @@ if sharedvlan:
 # Grab a few public IP addresses.
 #
 apool = IG.AddressPool(params.networkManagerHost,params.publicIPCount)
-try:
-    apool.Site("1")
-except:
-    pass
+if doMultiSite:
+    try:
+        apool.Site("1")
+    except:
+        pass
 rspec.addResource(apool)
 
 class EmulabEncrypt(RSpec.Resource):
