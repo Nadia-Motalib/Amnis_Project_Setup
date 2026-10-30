@@ -2799,6 +2799,11 @@ if [ -z "${SWIFT_PASS}" ]; then
 	# Try the EOL version...
 	wget -O /etc/swift/proxy-server.conf \
 	    "https://git.openstack.org/cgit/openstack/swift/plain/etc/proxy-server.conf-sample?h=${OSCODENAME}-eol"
+	if [ ! $? -eq 0 ]; then
+	    # Try the unmaintained version...
+	    wget -O /etc/swift/proxy-server.conf \
+		"https://git.openstack.org/cgit/openstack/swift/plain/etc/proxy-server.conf-sample?h=unmaintained/${OSCODENAME}"
+	fi
     fi
 
     # Just slap these in.
@@ -2897,6 +2902,11 @@ if [ -z "${SWIFT_PASS}" ]; then
 	# Try the EOL version...
 	wget -O /etc/swift/swift.conf \
 	    "https://git.openstack.org/cgit/openstack/swift/plain/etc/swift.conf-sample?h=${OSCODENAME}-eol"
+	if [ ! $? -eq 0 ]; then
+	    # Try the unmaintained version...
+	    wget -O /etc/swift/swift.conf \
+	        "https://git.openstack.org/cgit/openstack/swift/plain/etc/swift.conf-sample?h=unmaintained/${OSCODENAME}"
+	fi
     fi
 
     crudini --set /etc/swift/swift.conf \
@@ -3700,6 +3710,10 @@ EOF
 	if [ ! $? -eq 0 ]; then
             # Try the EOL version
             wget -O /usr/bin/ceilometer-wsgi-app https://raw.githubusercontent.com/openstack/ceilometer/${OSCODENAME}-eol/ceilometer/api/app.wsgi
+	    if [ ! $? -eq 0 ]; then
+		# Try the unmaintained version
+		wget -O /usr/bin/ceilometer-wsgi-app "https://raw.githubusercontent.com/openstack/ceilometer/unmaintained%2F${OSCODENAME}/ceilometer/api/app.wsgi"
+	    fi
 	fi
 	
 	service apache2 reload

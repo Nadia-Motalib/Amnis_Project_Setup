@@ -121,6 +121,11 @@ if [ ! $? -eq 0 ]; then
     # Try the EOL version...
     wget -O /etc/swift/account-server.conf \
 	"https://git.openstack.org/cgit/openstack/swift/plain/etc/account-server.conf-sample?h=${OSCODENAME}-eol"
+    if [ ! $? -eq 0 ]; then
+	# Try the unmaintained version...
+	wget -O /etc/swift/account-server.conf \
+	    "https://git.openstack.org/cgit/openstack/swift/plain/etc/account-server.conf-sample?h=unmaintained/${OSCODENAME}"
+    fi
 fi
 
 wget -O /etc/swift/container-server.conf \
@@ -129,6 +134,11 @@ if [ ! $? -eq 0 ]; then
     # Try the EOL version...
     wget -O /etc/swift/container-server.conf \
 	"https://git.openstack.org/cgit/openstack/swift/plain/etc/container-server.conf-sample?h=${OSCODENAME}-eol"
+    if [ ! $? -eq 0 ]; then
+	# Try the unmaintained version...
+	wget -O /etc/swift/container-server.conf \
+	    "https://git.openstack.org/cgit/openstack/swift/plain/etc/container-server.conf-sample?h=unmaintained/${OSCODENAME}"
+    fi
 fi
 
 wget -O /etc/swift/object-server.conf \
@@ -137,6 +147,11 @@ if [ ! $? -eq 0 ]; then
     # Try the EOL version...
     wget -O /etc/swift/object-server.conf \
 	"https://git.openstack.org/cgit/openstack/swift/plain/etc/object-server.conf-sample?h=${OSCODENAME}-eol"
+    if [ ! $? -eq 0 ]; then
+	# Try the unmaintained version...
+	wget -O /etc/swift/object-server.conf \
+	    "https://git.openstack.org/cgit/openstack/swift/plain/etc/object-server.conf-sample?h=unmaintained/${OSCODENAME}"
+    fi
 fi
 
 if [ $OSVERSION -ge $OSKILO ]; then
@@ -146,6 +161,11 @@ if [ $OSVERSION -ge $OSKILO ]; then
         # Try the EOL version...
 	wget -O /etc/swift/container-reconciler.conf \
 	    "https://git.openstack.org/cgit/openstack/swift/plain/etc/container-reconciler.conf-sample?h=${OSCODENAME}-eol"
+	if [ ! $? -eq 0 ]; then
+            # Try the unmaintained version...
+	    wget -O /etc/swift/container-reconciler.conf \
+	        "https://git.openstack.org/cgit/openstack/swift/plain/etc/container-reconciler.conf-sample?h=unmaintained/${OSCODENAME}"
+	fi
     fi
     wget -O /etc/swift/object-expirer.conf \
 	"https://git.openstack.org/cgit/openstack/swift/plain/etc/object-expirer.conf-sample?h=stable/${OSCODENAME}"
@@ -153,6 +173,11 @@ if [ $OSVERSION -ge $OSKILO ]; then
         # Try the EOL version...
 	wget -O /etc/swift/object-expirer.conf \
 	    "https://git.openstack.org/cgit/openstack/swift/plain/etc/object-expirer.conf-sample?h=${OSCODENAME}-eol"
+	if [ ! $? -eq 0 ]; then
+            # Try the unmaintained version...
+	    wget -O /etc/swift/object-expirer.conf \
+		"https://git.openstack.org/cgit/openstack/swift/plain/etc/object-expirer.conf-sample?h=unmaintained/${OSCODENAME}"
+	fi
     fi
 fi
 
