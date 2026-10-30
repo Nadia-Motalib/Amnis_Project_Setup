@@ -4792,6 +4792,7 @@ if [ $OSVERSION -ge $OSNEWTON -a -z "${DESIGNATE_DBPASS}" ]; then
     maybe_install_packages designate bind9 bind9utils bind9-doc
     rndc-confgen -a -k designate -c /etc/designate/rndc.key
     chgrp bind /etc/designate/rndc.key
+    cp /etc/designate/rndc.key /etc/bind/rndc.key
     chmod g+r /etc/designate/rndc.key
     usermod -a -G designate bind
 
@@ -4807,7 +4808,7 @@ if [ $OSVERSION -ge $OSNEWTON -a -z "${DESIGNATE_DBPASS}" ]; then
 	fstr="forwarders { $mynameserver; };"
     fi
     cat <<EOF >/etc/bind/named.conf.options
-include "/etc/designate/rndc.key";
+include "/etc/bind/rndc.key";
 
 options {
     directory "/var/cache/bind";
