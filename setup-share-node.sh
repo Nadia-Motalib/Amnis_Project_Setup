@@ -93,9 +93,25 @@ crudini --set /etc/manila/manila.conf oslo_concurrency \
 #
 # Setup the share node details:
 #
-maybe_install_packages lvm2 nfs-kernel-server
 
 if [ "$MANILADRIVER" = "lvm" ]; then
+    maybe_install_packages lvm2 nfs-kernel-server
+
+    # Lock down nfsd and rpcbind
+    mkdir -p /etc/nfs.conf.d
+    touch /etc/nfs.conf.d/local.conf
+    crudini --set /etc/nfs.conf.d/local.conf nfsd host ${MGMTIP}
+
+    cat <<EOF >/etc/systemd/system/rpcbind.socket.d/local.conf
+[Socket]
+ListenStream=
+ListenDatagram=
+ListenStream=${MGMTIP}:111
+ListenDatagram=${MGMTIP}:111
+EOF
+    systemctl daemon-reload
+    systemctl restart nfs-kernel-server rpcbind.socket rpcbind.service
+
     $DIRNAME/setup-extra-space.sh
     . $LOCALSETTINGS
     MANILAVGNAME=${VGNAME}
