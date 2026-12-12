@@ -852,6 +852,12 @@ if mgmtlan:
         pass
     pass
 controller.addService(RSpec.Execute(shell="sh",command=TBCMD))
+# Amnis testbed: wait for OpenStack to finish, then build flavors, layered networks and the 20 VMs.
+AMNISCMD = ("sudo nohup setsid bash -c '"
+            "while [ ! -f /root/setup/controller-done ]; do sleep 60; done; "
+            "bash /local/repository/ext/amnis/amnis_openstack_setup.sh "
+            "> /root/setup/amnis-setup.log 2>&1' > /dev/null 2>&1 &")
+controller.addService(RSpec.Execute(shell="sh", command=AMNISCMD))
 if disableTestbedRootKeys:
     controller.installRootKeys(False, False)
 if params.tempBlockstoreMountPoint \
