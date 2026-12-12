@@ -37,9 +37,9 @@ pc.defineParameter("release","OpenStack Release",
                    portal.ParameterType.STRING,"zed",[("zed","Zed"),("yoga","Yoga"),("xena","Xena"),("wallaby","Wallaby"),("victoria","Victoria"),("ussuri","Ussuri"),("train","Train (deprecated)"),("stein","Stein (deprecated)"),("rocky","Rocky (deprecated)"),("queens","Queens (deprecated)"),("pike","Pike (deprecated)"),("ocata","Ocata (deprecated)"),("newton","Newton (deprecated)"),("mitaka","Mitaka (deprecated)"),("liberty","Liberty (deprecated)"),("kilo","Kilo (deprecated)"),("juno","Juno (deprecated)")],
                    longDescription="We provide OpenStack Zed (Ubuntu 22.04), Xena, Wallaby, Victoria, Ussuri (Ubuntu 20.04, python3) (deprecated: Train, Stein (Ubuntu 18.04, python3), Rocky, Queens (Ubuntu 18.04, python2), Pike, Ocata, Newton, Mitaka (Ubuntu 16.04, python2), Liberty (Ubuntu 15.10, python2); Kilo (Ubuntu 15.04, python2); or Juno (Ubuntu 14.10, python2)).  OpenStack is installed from packages available on these distributions.")
 pc.defineParameter("computeNodeCount", "Number of compute nodes (at Site 1)",
-                   portal.ParameterType.INTEGER, 1)
+                   portal.ParameterType.INTEGER, 9)
 pc.defineParameter("osNodeType", "Hardware Type",
-                   portal.ParameterType.NODETYPE, "",
+                   portal.ParameterType.NODETYPE, "m510",
                    longDescription="A specific hardware type to use for each node.  Cloudlab clusters all have machines of specific types.  When you set this field to a value that is a specific hardware type, you will only be able to instantiate this profile on clusters with machines of that type.  If unset, when you instantiate the profile, the resulting experiment may have machines of any available type allocated.")
 pc.defineParameter("osLinkSpeed", "Experiment Link Speed",
                    portal.ParameterType.INTEGER, 0,
