@@ -16,6 +16,7 @@ set -euo pipefail
 # ------------------------------------------------------------------ settings
 NET="${NET:-flat-lan-1-net}"            # existing flat network, used for management/SSH only
 IMAGE_NAME="${IMAGE_NAME:-amnis-ubuntu-22.04}"
+VM_DISK_GB="${VM_DISK_GB:-20}"          # root disk per VM (paper does not state it; m510 disk ~168 GB)
 IMAGE_URL="${IMAGE_URL:-https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img}"
 SG_KBPS="${SG_KBPS:-2000}"              # gateway port limit (each direction)
 MDC_KBPS="${MDC_KBPS:-100000}"          # micro DC port limit
@@ -30,10 +31,43 @@ mkdir -p "$OUT"
 log() { echo "[$(date +%T)] $*"; }
 
 # ------------------------------------------------------- 0. sanity checks
-openstack extension list --network -f value -c Alias | grep -qx qos || {
-  echo "Neutron QoS extension is not enabled; port bandwidth limits cannot be set." >&2
-  echo "Enable 'qos' in neutron service_plugins and ml2 extension_drivers, then rerun." >&2
-  exit 1; }
+# Neutron QoS (port bandwidth limits) is off by default in CloudLab's OpenStack profile.
+# Enable it: 'qos' service plugin + ML2 extension driver on the controller, and the
+# 'qos' agent extension on every node's Open vSwitch / Linux bridge agent.
+add_to_list() {   # file section key item  -> appends item to a comma list if missing
+  local cur; cur=$(crudini --get "$1" "$2" "$3" 2>/dev/null || true)
+  case ",$cur," in *",$4,"*) return;; esac
+  crudini --set "$1" "$2" "$3" "${cur:+$cur,}$4"
+}
+enable_qos() {
+  log "enabling Neutron QoS"
+  add_to_list /etc/neutron/neutron.conf DEFAULT service_plugins qos
+  ML2=/etc/neutron/plugins/ml2/ml2_conf.ini
+  [ -f "$ML2" ] && add_to_list "$ML2" ml2 extension_drivers qos
+  systemctl restart neutron-server
+  NODES=$(sed -n 's/^\(COMPUTENODES\|NETWORKMANAGER\)="\{0,1\}\([^"]*\)"\{0,1\}$/\2/p' /root/setup/settings | xargs)
+  for node in $(hostname -s) $NODES; do
+    ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 "$node" bash -s <<'EOF' \
+      && log "  qos agent extension enabled on $node" || log "  WARNING: could not configure $node"
+for f in /etc/neutron/plugins/ml2/openvswitch_agent.ini /etc/neutron/plugins/ml2/linuxbridge_agent.ini; do
+  [ -f "$f" ] || continue
+  cur=$(crudini --get "$f" agent extensions 2>/dev/null || true)
+  case ",$cur," in *",qos,"*) ;; *) crudini --set "$f" agent extensions "${cur:+$cur,}qos";; esac
+done
+for svc in neutron-openvswitch-agent neutron-linuxbridge-agent; do
+  systemctl is-enabled "$svc" >/dev/null 2>&1 && systemctl restart "$svc"
+done
+true
+EOF
+  done
+  for _ in $(seq 1 30); do
+    openstack extension list --network -f value -c Alias 2>/dev/null | grep -qx qos && { log "Neutron QoS is enabled"; return; }
+    sleep 10
+  done
+  echo "Neutron QoS could not be enabled; see /var/log/neutron/neutron-server.log" >&2
+  exit 1
+}
+openstack extension list --network -f value -c Alias | grep -qx qos || enable_qos
 openstack network show "$NET" >/dev/null || { echo "network $NET not found" >&2; exit 1; }
 
 mapfile -t HV < <(openstack compute service list --service nova-compute -f value -c Host | sort -V)
@@ -61,15 +95,16 @@ ensure_flavor() {   # name vcpus ram_mb disk_gb  -> prints the flavor name to us
   local n=$1 c=$2 r=$3 d=$4
   if openstack flavor show "$n" >/dev/null 2>&1; then
     fc=$(openstack flavor show "$n" -f value -c vcpus); fr=$(openstack flavor show "$n" -f value -c ram)
-    if [ "$fc" = "$c" ] && [ "$fr" = "$r" ]; then echo "$n"; return; fi
+    fd=$(openstack flavor show "$n" -f value -c disk)
+    if [ "$fc" = "$c" ] && [ "$fr" = "$r" ] && [ "$fd" = "$d" ]; then echo "$n"; return; fi
     n="amnis.$n"; openstack flavor show "$n" >/dev/null 2>&1 && { echo "$n"; return; }
   fi
   openstack flavor create --vcpus "$c" --ram "$r" --disk "$d" "$n" >/dev/null
   echo "$n"
 }
-F_SG=$(ensure_flavor m1.medium 2 4096 40)
-F_MDC=$(ensure_flavor m1.xlarge 8 16384 40)
-F_MEGA=$(ensure_flavor m1.2xlarge 16 32768 40)
+F_SG=$(ensure_flavor m1.medium 2 4096 "$VM_DISK_GB")
+F_MDC=$(ensure_flavor m1.xlarge 8 16384 "$VM_DISK_GB")
+F_MEGA=$(ensure_flavor m1.2xlarge 16 32768 "$VM_DISK_GB")
 log "flavors: $F_MEGA / $F_MDC / $F_SG"
 
 # ------------------------------------------------------- 3. QoS port policies
@@ -115,6 +150,49 @@ for j in 1 2 3 4 5; do HOST[amnis-mdc-$j]=${HV[$(( j % NH ))]}; done
 if [ "$NH" -ge 7 ]; then SG_POOL=("${HV[@]:6}"); else SG_POOL=("${HV[@]}"); fi
 for i in $(seq 1 14); do HOST[amnis-sg-$i]=${SG_POOL[$(( (i - 1) % ${#SG_POOL[@]} ))]}; done
 [ "$NH" -ge 9 ] || log "WARNING: only $NH compute nodes; the paper used 9 (plus the controller)"
+
+# ------------------------------------------------------- 5b. resource check
+# Every compute node must hold its planned VMs without over-commit:
+# vCPUs <= hardware threads, RAM <= physical RAM minus HOST_RESERVED_MB,
+# VM disks (VM_DISK_GB each) <= free space in /var/lib/nova/instances.
+HOST_RESERVED_MB="${HOST_RESERVED_MB:-4096}"
+declare -A NEED_CPU NEED_RAM NEED_DISK
+for n in "${NAMES[@]}"; do
+  case ${TIER[$n]} in mega) c=16; r=32768;; mdc) c=8; r=16384;; *) c=2; r=4096;; esac
+  h=${HOST[$n]}
+  NEED_CPU[$h]=$(( ${NEED_CPU[$h]:-0} + c )); NEED_RAM[$h]=$(( ${NEED_RAM[$h]:-0} + r ))
+  NEED_DISK[$h]=$(( ${NEED_DISK[$h]:-0} + VM_DISK_GB ))
+done
+log "capacity check (needed / available on each compute node):"
+short=0
+for h in $(printf "%s\n" "${!NEED_CPU[@]}" | sort -V); do
+  cpus=$(ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 "$h" nproc 2>/dev/null || true)
+  ram=$(ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 "$h" "free -m | awk '/^Mem:/{print \$2}'" 2>/dev/null || true)
+  # free space where Nova keeps instance disks (falls back to / if the directory is missing)
+  disk=$(ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 "$h" \
+    "d=/var/lib/nova/instances; [ -d \$d ] || d=/; df -BG --output=avail \$d | tail -1 | tr -dc 0-9" 2>/dev/null || true)
+  disk=${disk:-99999}   # unreadable: do not block on disk
+  if [ -z "$cpus" ] || [ -z "$ram" ]; then
+    log "  $h: needs ${NEED_CPU[$h]} vCPU / $(( ${NEED_RAM[$h]} / 1024 )) GB -- could not read capacity, skipping"
+    continue
+  fi
+  avail_ram=$(( ram - HOST_RESERVED_MB ))
+  status=OK
+  if [ "${NEED_CPU[$h]}" -gt "$cpus" ] || [ "${NEED_RAM[$h]}" -gt "$avail_ram" ] || \
+     [ "${NEED_DISK[$h]}" -gt "$disk" ]; then status=TOO-SMALL; short=1; fi
+  log "  $h: ${NEED_CPU[$h]}/$cpus vCPU, $(( ${NEED_RAM[$h]} / 1024 ))/$(( avail_ram / 1024 )) GB RAM, ${NEED_DISK[$h]}/$disk GB disk  $status"
+done
+if [ "$short" = 1 ] && [ "${FORCE:-0}" != 1 ]; then
+  echo "Some compute nodes are too small for their VMs; nothing was created." >&2
+  echo "Use more or larger compute nodes, or rerun with FORCE=1 to try anyway." >&2
+  exit 1
+fi
+
+# Quotas: 20 VMs, 84 vCPU, 168 GB, ~45 ports, 6 networks are above OpenStack defaults.
+openstack quota set --instances 100 --cores 1000 --ram 1048576 --ports 500 \
+  --networks 50 --subnets 50 "$OS_PROJECT_NAME" >/dev/null 2>&1 \
+  && log "quotas raised for project $OS_PROJECT_NAME" \
+  || log "WARNING: could not raise quotas; VM creation may fail if they are too low"
 
 # Data ports: "name|network|ip|qos-policy|forwarding(0/1)|one-way-delay-ms"
 # Each real link is shaped once: the gateway port carries the 2 Mbit/s last hop
